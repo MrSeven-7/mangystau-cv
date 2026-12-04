@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/employer/vacancies",
+      "destination": "/api/employer-vacancies"
+    }
+  ]
+}
