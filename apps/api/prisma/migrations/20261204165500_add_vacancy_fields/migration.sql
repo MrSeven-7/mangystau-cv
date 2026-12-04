@@ -1,0 +1,21 @@
+DO $$
+BEGIN
+    CREATE TYPE "ModerationStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TABLE "Vacancy"
+    ADD COLUMN IF NOT EXISTS "responsibilities" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+    ADD COLUMN IF NOT EXISTS "requirements" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+    ADD COLUMN IF NOT EXISTS "conditions" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+    ADD COLUMN IF NOT EXISTS "salary" TEXT,
+    ADD COLUMN IF NOT EXISTS "experience" TEXT,
+    ADD COLUMN IF NOT EXISTS "contactName" TEXT,
+    ADD COLUMN IF NOT EXISTS "contactPhone" TEXT,
+    ADD COLUMN IF NOT EXISTS "contactEmail" TEXT,
+    ADD COLUMN IF NOT EXISTS "moderationStatus" "ModerationStatus" NOT NULL DEFAULT 'PENDING',
+    ADD COLUMN IF NOT EXISTS "moderationComment" TEXT,
+    ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE INDEX IF NOT EXISTS "Vacancy_moderationStatus_idx" ON "Vacancy"("moderationStatus");
