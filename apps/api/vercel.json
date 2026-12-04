@@ -1,6 +1,30 @@
 {
   "rewrites": [
     {
+      "source": "/api/admin/vacancies/:id/moderate",
+      "destination": "/api/route"
+    },
+    {
+      "source": "/api/admin/vacancies/:id",
+      "destination": "/api/route"
+    },
+    {
+      "source": "/api/admin/vacancies",
+      "destination": "/api/route"
+    },
+    {
+      "source": "/api/auth/:action",
+      "destination": "/api/route"
+    },
+    {
+      "source": "/api/resumes/latest",
+      "destination": "/api/route"
+    },
+    {
+      "source": "/api/vacancies/:id",
+      "destination": "/api/route"
+    },
+    {
       "source": "/api/employer/vacancies",
       "destination": "/api/employer-vacancies"
     }
