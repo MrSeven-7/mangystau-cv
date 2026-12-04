@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ChevronDown,
+  BriefcaseBusiness,
   FileText,
   LogOut,
   Menu,
@@ -12,7 +13,6 @@ import {
   Sun,
   UserRound,
   Languages,
-  Check,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { apiRequest, clearSession } from "@/lib/api";
@@ -28,11 +28,6 @@ export function Navbar() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-
-  const links = [
-    { href: "/resume", label: t("navResume"), icon: FileText },
-    { href: "/jobs", label: t("navJobs"), icon: Search },
-  ];
 
   useEffect(() => {
     function readSession() {
@@ -76,7 +71,17 @@ export function Navbar() {
     window.location.href = "/";
   }
 
-  const isAdmin = user && (user.role === "ADMIN" || user.email === "root@root.com");
+  const isAdmin = user?.role === "ADMIN";
+  const isEmployer = user?.role === "EMPLOYER";
+  const links = isEmployer
+    ? [
+        { href: "/employer", label: "Кабинет работодателя", icon: BriefcaseBusiness },
+        { href: "/jobs", label: t("navJobs"), icon: Search },
+      ]
+    : [
+        { href: "/resume", label: t("navResume"), icon: FileText },
+        { href: "/jobs", label: t("navJobs"), icon: Search },
+      ];
   const userInitials = user?.fullName
     ? user.fullName
         .trim()

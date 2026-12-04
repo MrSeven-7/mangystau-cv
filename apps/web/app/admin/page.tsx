@@ -9,7 +9,6 @@ import {
   Clock,
   Search,
   Plus,
-  RotateCcw,
   Eye,
   Trash2,
   Building2,
@@ -22,16 +21,15 @@ import {
 } from "lucide-react";
 import { usePreferences } from "@/components/app-preferences";
 import {
-  getStoredVacancies,
   fetchAdminVacanciesFromDB,
   updateVacancyModerationInDB,
   deleteVacancyInDB,
-  resetVacanciesToDefault,
   type Vacancy,
   type ModerationStatus,
 } from "@/lib/vacancies-store";
 import { VacancyDetailsModal } from "@/components/vacancy-details-modal";
 import { AddVacancyModal } from "@/components/add-vacancy-modal";
+import { apiRequest } from "@/lib/api";
 
 export default function AdminPage() {
   const { t, locale } = usePreferences();
@@ -40,6 +38,7 @@ export default function AdminPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [user, setUser] = useState<{ fullName: string; role: string; email?: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // Modals state
   const [selectedVacancy, setSelectedVacancy] = useState<Vacancy | null>(null);
@@ -59,45 +58,29 @@ export default function AdminPage() {
   };
 
   const loadData = async () => {
-    // Instant local render
-    const list = getStoredVacancies();
-    setVacancies([...list]);
-
-    if (typeof window !== "undefined") {
-      try {
-        const stored = localStorage.getItem("mangystau-user");
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          setUser(parsed);
-        } else {
-          setUser(null);
-        }
-      } catch {}
+    setLoading(true);
+    try {
+      const profileRes = await apiRequest("/api/auth/me");
+      if (!profileRes.ok) {
+        setUser(null);
+        throw new Error("Войдите в систему, чтобы открыть панель администратора");
+      }
+      const freshUser = await profileRes.json();
+      setUser(freshUser);
+      localStorage.setItem("mangystau-user", JSON.stringify(freshUser));
+      if (freshUser.role !== "ADMIN") {
+        setVacancies([]);
+        setLoadError("");
+        return;
+      }
+      setVacancies(await fetchAdminVacanciesFromDB());
+      setLoadError("");
+    } catch (error) {
+      setVacancies([]);
+      setLoadError(error instanceof Error ? error.message : "Не удалось загрузить данные");
+    } finally {
+      setLoading(false);
     }
-
-    // Verify latest profile from DB (/api/auth/me)
-    try {
-      const res = await fetch("/api/auth/me", {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("mangystau-access-token") || ""}`,
-        },
-      });
-      if (res.ok) {
-        const freshUser = await res.json();
-        setUser(freshUser);
-        localStorage.setItem("mangystau-user", JSON.stringify(freshUser));
-      }
-    } catch {}
-
-    setLoading(false);
-
-    // Fetch fresh database state
-    try {
-      const dbList = await fetchAdminVacanciesFromDB();
-      if (Array.isArray(dbList) && dbList.length > 0) {
-        setVacancies([...dbList]);
-      }
-    } catch {}
   };
 
   useEffect(() => {
@@ -112,9 +95,13 @@ export default function AdminPage() {
   }, []);
 
   const handleApprove = async (id: string, title: string) => {
-    await updateVacancyModerationInDB(id, "APPROVED");
-    loadData();
-    showNotice(`Вакансия «${title}» одобрена и сохранена в БД!`);
+    try {
+      await updateVacancyModerationInDB(id, "APPROVED");
+      await loadData();
+      showNotice(`Вакансия «${title}» одобрена и сохранена в БД!`);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Не удалось одобрить вакансию");
+    }
   };
 
   const handleOpenReject = (id: string) => {
@@ -123,45 +110,37 @@ export default function AdminPage() {
   };
 
   const handleConfirmReject = async (id: string, title: string) => {
-    await updateVacancyModerationInDB(id, "REJECTED", rejectComment.trim() || undefined);
-    setRejectingId(null);
-    setRejectComment("");
-    loadData();
-    showNotice(`Вакансия «${title}» отклонена в БД.`);
+    try {
+      await updateVacancyModerationInDB(id, "REJECTED", rejectComment.trim() || undefined);
+      setRejectingId(null);
+      setRejectComment("");
+      await loadData();
+      showNotice(`Вакансия «${title}» отклонена в БД.`);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Не удалось отклонить вакансию");
+    }
   };
 
   const handleReturnPending = async (id: string, title: string) => {
-    await updateVacancyModerationInDB(id, "PENDING");
-    loadData();
-    showNotice(`Вакансия «${title}» возвращена в очередь модерации.`);
+    try {
+      await updateVacancyModerationInDB(id, "PENDING");
+      await loadData();
+      showNotice(`Вакансия «${title}» возвращена в очередь модерации.`);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Не удалось обновить вакансию");
+    }
   };
 
   const handleDelete = async (id: string, title: string) => {
     if (confirm(`Вы действительно хотите удалить вакансию «${title}»?`)) {
-      await deleteVacancyInDB(id);
-      loadData();
-      showNotice(`Вакансия «${title}» удалена из базы.`);
+      try {
+        await deleteVacancyInDB(id);
+        await loadData();
+        showNotice(`Вакансия «${title}» удалена из базы.`);
+      } catch (error) {
+        showNotice(error instanceof Error ? error.message : "Не удалось удалить вакансию");
+      }
     }
-  };
-
-  const handleResetData = () => {
-    if (confirm("Сбросить вакансии к первоначальному демо-списку?")) {
-      resetVacanciesToDefault();
-      loadData();
-      showNotice("Список вакансий сброшен к начальному состоянию.");
-    }
-  };
-
-  const enableAdminRole = () => {
-    const updated = {
-      fullName: user?.fullName || "Администратор Мангистау",
-      role: "ADMIN",
-      email: user?.email || "admin@mangystau-cv.kz",
-    };
-    localStorage.setItem("mangystau-user", JSON.stringify(updated));
-    window.dispatchEvent(new Event("mangystau-session-change"));
-    setUser(updated);
-    showNotice("Вы вошли с правами Администратора!");
   };
 
   const stats = {
@@ -190,8 +169,7 @@ export default function AdminPage() {
     );
   }
 
-  // Admin check: strictly for root@root.com or users with ADMIN role
-  const isSuperAdmin = user && (user.email === "root@root.com" || user.role === "ADMIN");
+  const isSuperAdmin = user?.role === "ADMIN";
 
   if (!isSuperAdmin) {
     return (
@@ -202,8 +180,13 @@ export default function AdminPage() {
           </div>
           <h1 className="mt-4 text-3xl font-black text-ink">{t("adminAccessOnly")}</h1>
           <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
-            Для просмотра и управления модерацией вакансий требуется вход с учетной записи администратора (<b>root@root.com</b>).
+            Для просмотра и управления модерацией вакансий требуется учетная запись администратора.
           </p>
+          {loadError && (
+            <p role="alert" className="mx-auto mt-3 max-w-md text-sm text-red-600">
+              {loadError}
+            </p>
+          )}
 
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
@@ -211,7 +194,7 @@ export default function AdminPage() {
               className="inline-flex items-center gap-2 rounded-2xl bg-brand px-6 py-3 font-bold text-white shadow-sm hover:bg-[#0f604d] transition-colors"
             >
               <ShieldCheck size={18} />
-              Войти как root@root.com
+              Войти как администратор
             </Link>
             <Link
               href="/jobs"
@@ -258,16 +241,14 @@ export default function AdminPage() {
             <Plus size={16} />
             {t("newVacancy")}
           </button>
-          <button
-            type="button"
-            onClick={handleResetData}
-            title="Восстановить исходные тестовые данные"
-            className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-ink transition-colors"
-          >
-            <RotateCcw size={16} />
-          </button>
         </div>
       </div>
+
+      {loadError && (
+        <p role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">
+          {loadError}
+        </p>
+      )}
 
       {/* Statistics Cards */}
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -598,6 +579,7 @@ export default function AdminPage() {
           loadData();
           showNotice("Новая вакансия добавлена!");
         }}
+        isAdmin={true}
         defaultApproved={true}
       />
     </main>

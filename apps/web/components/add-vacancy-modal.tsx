@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import { X, Plus, Sparkles, Building2, MapPin, Wallet, Briefcase, FileText, Phone, Mail, User } from "lucide-react";
 import { usePreferences } from "@/components/app-preferences";
-import { addVacancyToDB, type ModerationStatus } from "@/lib/vacancies-store";
+import { addVacancyToDB } from "@/lib/vacancies-store";
 
 interface AddVacancyModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated: () => void;
+  isAdmin?: boolean;
   defaultApproved?: boolean;
 }
 
@@ -16,6 +17,7 @@ export function AddVacancyModal({
   isOpen,
   onClose,
   onCreated,
+  isAdmin = false,
   defaultApproved = false,
 }: AddVacancyModalProps) {
   const { t } = usePreferences();
@@ -55,10 +57,10 @@ export function AddVacancyModal({
       setContactName("");
       setContactPhone("");
       setContactEmail("");
-      setAutoApprove(defaultApproved);
+      setAutoApprove(isAdmin && defaultApproved);
       setError("");
     }
-  }, [isOpen, defaultApproved]);
+  }, [isOpen, isAdmin, defaultApproved]);
 
   if (!isOpen) return null;
 
@@ -106,7 +108,7 @@ export function AddVacancyModal({
           phone: contactPhone.trim() || undefined,
           email: contactEmail.trim() || undefined,
         },
-        moderationStatus: autoApprove ? "APPROVED" : "PENDING",
+        moderationStatus: isAdmin && autoApprove ? "APPROVED" : "PENDING",
       });
 
       onCreated();
@@ -356,17 +358,19 @@ export function AddVacancyModal({
             </div>
           </div>
 
-          <div className="pt-2">
-            <label className="flex items-center gap-2 cursor-pointer text-sm font-semibold text-slate-700">
-              <input
-                type="checkbox"
-                checked={autoApprove}
-                onChange={(e) => setAutoApprove(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
-              />
-              <span>Опубликовать сразу без ожидания модерации (для администратора)</span>
-            </label>
-          </div>
+          {isAdmin && (
+            <div className="pt-2">
+              <label className="flex items-center gap-2 cursor-pointer text-sm font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={autoApprove}
+                  onChange={(e) => setAutoApprove(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
+                />
+                <span>Опубликовать сразу без ожидания модерации</span>
+              </label>
+            </div>
+          )}
 
           <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
             <button

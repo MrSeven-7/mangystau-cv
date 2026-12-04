@@ -1,3 +1,5 @@
+import { apiRequest } from "@/lib/api";
+
 export type ModerationStatus = "PENDING" | "APPROVED" | "REJECTED";
 
 export interface Vacancy {
@@ -395,19 +397,19 @@ export async function fetchPublicVacanciesFromDB(params?: {
  * Fetch all vacancies (for admin moderation) from PostgreSQL DB
  */
 export async function fetchAdminVacanciesFromDB(): Promise<Vacancy[]> {
-  try {
-    const res = await fetch("/api/admin/vacancies");
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        saveStoredVacancies(data);
-        return data;
-      }
-    }
-  } catch (err) {
-    console.warn("Could not reach DB Admin API, using cached vacancies", err);
-  }
-  return getStoredVacancies();
+  const res = await apiRequest("/api/admin/vacancies");
+  if (!res.ok) throw new Error("Не удалось загрузить вакансии из базы данных");
+  const data: unknown = await res.json();
+  if (!Array.isArray(data)) throw new Error("Сервер вернул некорректный список вакансий");
+  return data;
+}
+
+export async function fetchEmployerVacanciesFromDB(): Promise<Vacancy[]> {
+  const res = await apiRequest("/api/employer/vacancies");
+  if (!res.ok) throw new Error("Не удалось загрузить вакансии работодателя");
+  const data: unknown = await res.json();
+  if (!Array.isArray(data)) throw new Error("Сервер вернул некорректный список вакансий");
+  return data;
 }
 
 /**
@@ -418,29 +420,14 @@ export async function updateVacancyModerationInDB(
   status: ModerationStatus,
   comment?: string
 ): Promise<Vacancy | null> {
-  // Update local immediately for responsive UI
-  const updatedLocal = updateVacancyModeration(id, status, comment);
-
-  try {
-    const res = await fetch(`/api/admin/vacancies/${id}/moderate`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status, comment }),
-    });
-    if (res.ok) {
-      const serverUpdated = await res.json();
-      const list = getStoredVacancies();
-      const idx = list.findIndex((v) => v.id === id);
-      if (idx !== -1) {
-        list[idx] = { ...list[idx], ...serverUpdated };
-        saveStoredVacancies(list);
-      }
-      return serverUpdated;
-    }
-  } catch (err) {
-    console.warn("Failed to persist moderation in DB", err);
-  }
-  return updatedLocal;
+  const res = await apiRequest(`/api/admin/vacancies/${id}/moderate`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status, comment }),
+  });
+  if (!res.ok) throw new Error("Не удалось сохранить статус модерации");
+  const serverUpdated: Vacancy = await res.json();
+  return serverUpdated;
 }
 
 /**
@@ -451,46 +438,27 @@ export async function addVacancyToDB(
     moderationStatus?: ModerationStatus;
   }
 ): Promise<Vacancy> {
-  // 1. Create local vacancy first for instant UI response
-  const localNew = addVacancy(data);
-
-  // 2. Persist to PostgreSQL database
-  try {
-    const res = await fetch("/api/vacancies", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
-    if (res.ok) {
-      const dbVacancy = await res.json();
-      // Replace temporary local ID with DB ID
-      const list = getStoredVacancies();
-      const idx = list.findIndex((v) => v.id === localNew.id);
-      if (idx !== -1) {
-        list[idx] = dbVacancy;
-      } else {
-        list.unshift(dbVacancy);
-      }
-      saveStoredVacancies(list);
-      return dbVacancy;
-    }
-  } catch (err) {
-    console.warn("Failed to save vacancy directly to DB", err);
+  const res = await apiRequest("/api/vacancies", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message || "Не удалось сохранить вакансию");
   }
-  return localNew;
+  const dbVacancy: Vacancy = await res.json();
+  const list = getStoredVacancies();
+  saveStoredVacancies([dbVacancy, ...list.filter((vacancy) => vacancy.id !== dbVacancy.id)]);
+  return dbVacancy;
 }
 
 /**
  * Delete a vacancy from PostgreSQL DB
  */
 export async function deleteVacancyInDB(id: string): Promise<boolean> {
-  deleteVacancy(id);
-  try {
-    await fetch(`/api/admin/vacancies/${id}`, { method: "DELETE" });
-    return true;
-  } catch (err) {
-    console.warn("Failed to delete vacancy in DB", err);
-  }
+  const res = await apiRequest(`/api/admin/vacancies/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Не удалось удалить вакансию");
   return true;
 }
 

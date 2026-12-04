@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -10,9 +11,11 @@ import {
   Post,
   Query,
   Req,
+  UseGuards,
 } from "@nestjs/common";
 import { PrismaService } from "./prisma.service";
 import { ModerationStatus, WorkSchedule } from "@prisma/client";
+import { AuthenticatedRequest, JwtAuthGuard } from "./jwt-auth.guard";
 
 function mapSchedule(schedule?: string): WorkSchedule {
   if (!schedule) return WorkSchedule.FULL_TIME;
@@ -123,7 +126,13 @@ export class VacancyController {
         where: { id },
         include: { company: true, industry: true },
       });
-      if (!vacancy) throw new NotFoundException("Вакансия не найдена");
+      if (
+        !vacancy ||
+        vacancy.moderationStatus !== ModerationStatus.APPROVED ||
+        !vacancy.isActive
+      ) {
+        throw new NotFoundException("Вакансия не найдена");
+      }
       return formatVacancy(vacancy);
     } catch (e) {
       throw new NotFoundException("Вакансия не найдена");
@@ -131,8 +140,13 @@ export class VacancyController {
   }
 
   @Post("vacancies")
-  async createVacancy(@Body() body: any) {
+  @UseGuards(JwtAuthGuard)
+  async createVacancy(@Body() body: any, @Req() req: AuthenticatedRequest) {
     try {
+      if (req.user.role !== "EMPLOYER" && req.user.role !== "ADMIN") {
+        throw new ForbiddenException("Создавать вакансии могут только работодатели");
+      }
+
       // 1. Resolve Industry
       const industrySlug = body.industry || "oil";
       let industry = await this.prisma.industry.findUnique({
@@ -143,40 +157,30 @@ export class VacancyController {
       }
 
       // 2. Resolve Company
-      const companyName = body.company?.trim() || "Работодатель Мангистау";
-      let company = await this.prisma.company.findFirst({
-        where: { name: companyName },
+      const companyName = body.company?.trim();
+      if (!companyName) throw new BadRequestException("Укажите название компании");
+      const company = await this.prisma.company.upsert({
+        where: { ownerId: req.user.id },
+        create: {
+          name: companyName,
+          city: body.city || "aktau",
+          description: body.companyDescription || "",
+          ownerId: req.user.id,
+        },
+        update: {
+          name: companyName,
+          city: body.city || "aktau",
+          description: body.companyDescription || "",
+        },
       });
-
-      if (!company) {
-        // Find an admin or employer user to attach
-        let owner = await this.prisma.user.findFirst({
-          where: { role: { in: ["ADMIN", "EMPLOYER"] } },
-        });
-        if (!owner) {
-          owner = await this.prisma.user.findFirst();
-        }
-
-        if (owner) {
-          company = await this.prisma.company.create({
-            data: {
-              name: companyName,
-              city: body.city || "aktau",
-              description: body.companyDescription || "",
-              ownerId: owner.id,
-            },
-          });
-        }
-      }
 
       if (!company || !industry) {
         throw new BadRequestException("Не удалось определить компанию или сферу деятельности");
       }
 
-      const moderationStatus =
-        body.moderationStatus === "APPROVED"
-          ? ModerationStatus.APPROVED
-          : ModerationStatus.PENDING;
+      const moderationStatus = req.user.role === "ADMIN" && body.moderationStatus === "APPROVED"
+        ? ModerationStatus.APPROVED
+        : ModerationStatus.PENDING;
 
       const newVacancy = await this.prisma.vacancy.create({
         data: {
@@ -204,30 +208,50 @@ export class VacancyController {
 
       return formatVacancy(newVacancy);
     } catch (e: any) {
+      if (e instanceof ForbiddenException || e instanceof BadRequestException) throw e;
       console.error("Error creating vacancy:", e);
       throw new BadRequestException(e.message || "Ошибка при сохранении вакансии в БД");
     }
   }
 
-  @Get("admin/vacancies")
-  async getAdminVacancies() {
-    try {
-      const vacancies = await this.prisma.vacancy.findMany({
-        include: { company: true, industry: true },
-        orderBy: { createdAt: "desc" },
-      });
-      return vacancies.map(formatVacancy);
-    } catch (e) {
-      console.error("Failed to fetch admin vacancies from DB:", e);
-      return [];
+  @Get("employer/vacancies")
+  @UseGuards(JwtAuthGuard)
+  async getEmployerVacancies(@Req() req: AuthenticatedRequest) {
+    if (req.user.role !== "EMPLOYER" && req.user.role !== "ADMIN") {
+      throw new ForbiddenException("Доступ только для работодателей");
     }
+
+    const vacancies = await this.prisma.vacancy.findMany({
+      where: { company: { ownerId: req.user.id } },
+      include: { company: true, industry: true },
+      orderBy: { createdAt: "desc" },
+    });
+    return vacancies.map(formatVacancy);
+  }
+
+  @Get("admin/vacancies")
+  @UseGuards(JwtAuthGuard)
+  async getAdminVacancies(@Req() req: AuthenticatedRequest) {
+    if (req.user.role !== "ADMIN") throw new ForbiddenException("Доступ только для администратора");
+    const vacancies = await this.prisma.vacancy.findMany({
+      include: { company: true, industry: true },
+      orderBy: { createdAt: "desc" },
+    });
+    return vacancies.map(formatVacancy);
   }
 
   @Patch("admin/vacancies/:id/moderate")
+  @UseGuards(JwtAuthGuard)
   async moderateVacancy(
     @Param("id") id: string,
-    @Body() body: { status: ModerationStatus; comment?: string }
+    @Body() body: { status: ModerationStatus; comment?: string },
+    @Req() req: AuthenticatedRequest,
   ) {
+    if (req.user.role !== "ADMIN") throw new ForbiddenException("Доступ только для администратора");
+    if (!Object.values(ModerationStatus).includes(body.status)) {
+      throw new BadRequestException("Некорректный статус модерации");
+    }
+
     try {
       const updated = await this.prisma.vacancy.update({
         where: { id },
@@ -247,19 +271,10 @@ export class VacancyController {
   }
 
   @Delete("admin/vacancies/:id")
-  async deleteVacancyAdmin(@Param("id") id: string) {
-    try {
-      await this.prisma.vacancy.delete({
-        where: { id },
-      });
-      return { ok: true, id };
-    } catch (e) {
-      return { ok: false, error: "Vacancy not found" };
-    }
-  }
-
-  @Delete("vacancies/:id")
-  async deleteVacancyPublic(@Param("id") id: string) {
-    return this.deleteVacancyAdmin(id);
+  @UseGuards(JwtAuthGuard)
+  async deleteVacancyAdmin(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
+    if (req.user.role !== "ADMIN") throw new ForbiddenException("Доступ только для администратора");
+    await this.prisma.vacancy.delete({ where: { id } });
+    return { ok: true, id };
   }
 }
