@@ -16,6 +16,7 @@ import {
 import { PrismaService } from "./prisma.service";
 import { ModerationStatus, WorkSchedule } from "@prisma/client";
 import { AuthenticatedRequest, JwtAuthGuard } from "./jwt-auth.guard";
+import { INDUSTRY_CATALOG } from "./industry-catalog";
 
 function mapSchedule(schedule?: string): WorkSchedule {
   if (!schedule) return WorkSchedule.FULL_TIME;
@@ -148,13 +149,24 @@ export class VacancyController {
       }
 
       // 1. Resolve Industry
-      const industrySlug = body.industry || "oil";
-      let industry = await this.prisma.industry.findUnique({
-        where: { slug: industrySlug },
-      });
-      if (!industry) {
-        industry = await this.prisma.industry.findFirst();
+      const industrySlug =
+        typeof body.industry === "string" && body.industry.trim()
+          ? body.industry.trim()
+          : "oil";
+      const industryData = INDUSTRY_CATALOG.find(
+        (candidate) => candidate.slug === industrySlug,
+      );
+      if (!industryData) {
+        throw new BadRequestException("Выберите корректную сферу деятельности");
       }
+      const industry = await this.prisma.industry.upsert({
+        where: { slug: industrySlug },
+        update: {
+          nameRu: industryData.nameRu,
+          nameKk: industryData.nameKk,
+        },
+        create: industryData,
+      });
 
       // 2. Resolve Company
       const companyName = body.company?.trim();

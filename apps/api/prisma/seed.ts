@@ -1,5 +1,6 @@
 import { PrismaClient, Role, ModerationStatus, WorkSchedule } from "@prisma/client";
 import { hash } from "argon2";
+import { INDUSTRY_CATALOG } from "../src/modules/industry-catalog";
 
 const prisma = new PrismaClient();
 
@@ -39,17 +40,8 @@ async function main() {
   });
 
   // 2. Create Industries
-  const industriesData = [
-    { slug: "oil", nameRu: "Нефть и газ / HSE", nameKk: "Мұнай және газ / HSE" },
-    { slug: "logistics", nameRu: "Логистика и транспорт", nameKk: "Логистика және көлік" },
-    { slug: "construction", nameRu: "Строительство и монтаж", nameKk: "Құрылыс және монтаж" },
-    { slug: "tourism", nameRu: "Туризм и HoReCa", nameKk: "Туризм және қонақ үй" },
-    { slug: "retail", nameRu: "Продажи и торговля", nameKk: "Сауда және сату" },
-    { slug: "utilities", nameRu: "ЖКХ и энергетика", nameKk: "ТКШ және энергетика" },
-  ];
-
   const industryMap: Record<string, number> = {};
-  for (const ind of industriesData) {
+  for (const ind of INDUSTRY_CATALOG) {
     const record = await prisma.industry.upsert({
       where: { slug: ind.slug },
       update: { nameRu: ind.nameRu, nameKk: ind.nameKk },
