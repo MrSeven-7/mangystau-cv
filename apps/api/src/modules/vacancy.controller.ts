@@ -214,7 +214,7 @@ export class VacancyController {
     }
   }
 
-  @Get("employer/vacancies")
+  @Get("employer-vacancies")
   @UseGuards(JwtAuthGuard)
   async getEmployerVacancies(@Req() req: AuthenticatedRequest) {
     if (req.user.role !== "EMPLOYER" && req.user.role !== "ADMIN") {

@@ -405,7 +405,7 @@ export async function fetchAdminVacanciesFromDB(): Promise<Vacancy[]> {
 }
 
 export async function fetchEmployerVacanciesFromDB(): Promise<Vacancy[]> {
-  const res = await apiRequest("/api/employer/vacancies");
+  const res = await apiRequest("/api/employer-vacancies");
   if (!res.ok) throw new Error("Не удалось загрузить вакансии работодателя");
   const data: unknown = await res.json();
   if (!Array.isArray(data)) throw new Error("Сервер вернул некорректный список вакансий");
