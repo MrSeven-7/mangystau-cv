@@ -108,14 +108,16 @@ export default function Dashboard() {
           return;
         }
         const currentProfile = await profileResponse.json();
-        const resumeResponse = await apiRequest("/api/resumes/latest");
         let latestResume = null;
-        if (resumeResponse.ok && resumeResponse.status !== 204) {
-          const text = await resumeResponse.text();
-          if (text) {
-            try {
-              latestResume = JSON.parse(text);
-            } catch {}
+        if (currentProfile.role !== "EMPLOYER") {
+          const resumeResponse = await apiRequest("/api/resumes/latest");
+          if (resumeResponse.ok && resumeResponse.status !== 204) {
+            const text = await resumeResponse.text();
+            if (text) {
+              try {
+                latestResume = JSON.parse(text);
+              } catch {}
+            }
           }
         }
 
@@ -130,9 +132,12 @@ export default function Dashboard() {
             const savedStatus = localStorage.getItem(`mangystau-search-status-${currentProfile.id}`);
             if (savedStatus) setSearchStatus(savedStatus);
           } catch {}
-          // Load top recommended jobs
-          const approved = getApprovedVacancies();
-          setRecommendedJobs(approved.slice(0, 3));
+          if (currentProfile.role !== "EMPLOYER") {
+            const approved = getApprovedVacancies();
+            setRecommendedJobs(approved.slice(0, 3));
+          } else {
+            setRecommendedJobs([]);
+          }
         }
       } catch {
         if (!cancelled) setError(t("apiError"));
@@ -226,6 +231,7 @@ export default function Dashboard() {
     .join("")
     .toUpperCase();
 
+  const isEmployer = profile.role === "EMPLOYER";
   const headline = resume?.data?.headline || t(roleKeys[profile.role]);
   const skillsList: string[] = Array.isArray(resume?.data?.skills)
     ? resume.data.skills
@@ -311,13 +317,23 @@ export default function Dashboard() {
                 <Pencil size={15} />
                 {t("editProfile")}
               </button>
-              <Link
-                href="/resume"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-ink hover:bg-slate-50 transition-colors"
-              >
-                <FileText size={15} />
-                {t("editResume")}
-              </Link>
+              {isEmployer ? (
+                <Link
+                  href="/employer"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-ink hover:bg-slate-50 transition-colors"
+                >
+                  <Briefcase size={15} />
+                  Кабинет работодателя
+                </Link>
+              ) : (
+                <Link
+                  href="/resume"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-ink hover:bg-slate-50 transition-colors"
+                >
+                  <FileText size={15} />
+                  {t("editResume")}
+                </Link>
+              )}
             </div>
           </div>
 
@@ -328,7 +344,7 @@ export default function Dashboard() {
               <p className="mt-1 text-lg font-semibold text-slate-700">{headline}</p>
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-slate-500">
                 <span>{profile.email}</span>
-                {resume?.data?.city && (
+                {!isEmployer && resume?.data?.city && (
                   <span className="inline-flex items-center gap-1 text-slate-700">
                     <MapPin size={14} className="text-brand" />
                     {resume.data.city}
@@ -337,7 +353,7 @@ export default function Dashboard() {
                 <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-brand">
                   {t(roleKeys[profile.role])}
                 </span>
-                {resume?.data?.readyForRotation && (
+                {!isEmployer && resume?.data?.readyForRotation && (
                   <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800">
                     ✓ Готов к вахте
                   </span>
@@ -353,6 +369,26 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {isEmployer ? (
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Link href="/employer" className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs hover:border-brand/50 hover:shadow-card transition-all">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Вакансии компании</span>
+            <p className="mt-2 text-lg font-black text-ink">Мои вакансии</p>
+            <span className="text-[11px] font-medium text-slate-500">Управление публикациями и статусами</span>
+          </Link>
+          <Link href="/employer" className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs hover:border-brand/50 hover:shadow-card transition-all">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Поиск специалистов</span>
+            <p className="mt-2 text-lg font-black text-brand">Разместить вакансию</p>
+            <span className="text-[11px] font-medium text-slate-500">Перейти в кабинет работодателя</span>
+          </Link>
+          <Link href="/jobs" className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs hover:border-brand/50 hover:shadow-card transition-all">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Рынок региона</span>
+            <p className="mt-2 text-lg font-black text-ink">Каталог вакансий</p>
+            <span className="text-[11px] font-medium text-slate-500">Посмотреть вакансии региона</span>
+          </Link>
+        </div>
+      ) : (
+      <>
       {/* Quick KPI Stats Row */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div
@@ -428,7 +464,41 @@ export default function Dashboard() {
           <span className="block text-[11px] font-medium text-slate-500">Прямые контакты HR</span>
         </div>
       </div>
+      </>
+      )}
 
+      {isEmployer ? (
+        <div className="mt-6 grid gap-6 lg:grid-cols-3">
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-7 shadow-card lg:col-span-2">
+            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-50 text-brand">
+              <Briefcase size={22} />
+            </div>
+            <h2 className="mt-5 text-2xl font-black text-ink">Кабинет работодателя</h2>
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-500">
+              Создавайте вакансии компании, следите за модерацией и управляйте публикациями в одном месте.
+            </p>
+            <Link href="/employer" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-3 text-sm font-bold text-white hover:bg-[#0f604d] transition-colors">
+              Управлять вакансиями <ArrowRight size={16} />
+            </Link>
+          </section>
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-card">
+            <h3 className="text-base font-black text-ink">Быстрые действия</h3>
+            <Link href="/employer" className="mt-4 flex items-center justify-between rounded-xl bg-slate-50 p-3.5 text-sm font-bold text-ink hover:bg-emerald-50 hover:text-brand">
+              <span className="flex items-center gap-2"><Briefcase size={16} /> Мои вакансии</span>
+              <ArrowRight size={14} />
+            </Link>
+            <Link href="/jobs" className="mt-2 flex items-center justify-between rounded-xl bg-slate-50 p-3.5 text-sm font-bold text-ink hover:bg-emerald-50 hover:text-brand">
+              <span className="flex items-center gap-2"><Search size={16} /> Каталог вакансий</span>
+              <ArrowRight size={14} />
+            </Link>
+            <button type="button" onClick={() => setEditModalOpen(true)} className="mt-2 flex w-full items-center justify-between rounded-xl bg-slate-50 p-3.5 text-sm font-bold text-ink hover:bg-emerald-50 hover:text-brand">
+              <span className="flex items-center gap-2"><Pencil size={16} /> Настройки профиля</span>
+              <ArrowRight size={14} />
+            </button>
+          </section>
+        </div>
+      ) : (
+      <>
       {/* Main Grid: Resume + Skills & About */}
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         {/* Left Column (2 cols): Latest Resume Card */}
@@ -644,6 +714,8 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* Edit Profile Modal */}
       {profile && (

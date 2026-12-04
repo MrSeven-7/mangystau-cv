@@ -30,7 +30,7 @@ interface EditProfileModalProps {
   onClose: () => void;
   profile: Profile;
   resume: Resume | null;
-  onProfileUpdated: (updatedProfile: Profile, updatedResume: Resume) => void;
+  onProfileUpdated: (updatedProfile: Profile, updatedResume: Resume | null) => void;
 }
 
 const defaultCities = ["Актау", "Жанаозен", "Форт-Шевченко", "Бейнеу", "Курык"];
@@ -158,6 +158,13 @@ export function EditProfileModal({
         updatedUser = await patchRes.json();
       }
 
+      if (profile.role === "EMPLOYER") {
+        window.dispatchEvent(new Event("mangystau-profile-change"));
+        onProfileUpdated(updatedUser, null);
+        onClose();
+        return;
+      }
+
       // 2. Update / create resume with updated profile details
       const existingData = resume?.data || {
         fullName: fullName.trim(),
@@ -253,7 +260,9 @@ export function EditProfileModal({
           <h2 id="edit-profile-modal-title" className="mt-2 text-2xl font-black text-ink">
             {t("editProfileTitle")}
           </h2>
-          <p className="mt-1 text-sm text-slate-500">{t("editProfileDesc")}</p>
+          <p className="mt-1 text-sm text-slate-500">
+            {profile.role === "EMPLOYER" ? "Измените имя профиля работодателя." : t("editProfileDesc")}
+          </p>
         </div>
 
         {error && (
@@ -280,6 +289,8 @@ export function EditProfileModal({
             />
           </div>
 
+          {profile.role !== "EMPLOYER" && (
+          <>
           {/* Желаемая должность и Город */}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -479,6 +490,8 @@ export function EditProfileModal({
               })}
             </div>
           </div>
+          </>
+          )}
 
           {/* Modal Actions */}
           <div className="mt-8 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
